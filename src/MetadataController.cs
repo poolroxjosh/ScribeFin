@@ -1,0 +1,90 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using Jellyfin.Data.Enums;
+using MediaBrowser.Common.Api;
+using MediaBrowser.Controller.Entities;
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Entities;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.Bookbind;
+
+[ApiController]
+[Route("Bookbind/Items/{itemId:guid}/Sync")]
+[Authorize(Policy = Policies.RequiresElevation)]
+public sealed class MetadataController(ILibraryManager library, ILogger<MetadataController> logger) : ControllerBase
+{
+    private static readonly ConcurrentDictionary<string, byte> InProgress = new(
+        OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    [HttpPost]
+    public async Task<IActionResult> Sync(Guid itemId, CancellationToken cancellationToken)
+    {
+        var item = library.GetItemById<Book>(itemId);
+        if (item is null || !item.IsFileProtocol || !Path.IsPathFullyQualified(item.Path)
+            || !string.Equals(Path.GetExtension(item.Path), ".epub", StringComparison.OrdinalIgnoreCase))
+        {
+            return NotFound(new { message = "This item does not have a local EPUB file." });
+        }
+
+        var path = Path.GetFullPath(item.Path);
+        if (!InProgress.TryAdd(path, 0))
+        {
+            return Conflict(new { message = "This EPUB is already being synchronized." });
+        }
+
+        try
+        {
+            var authors = library.GetPeople(item)
+                .Where(person => person.Type is PersonKind.Author or PersonKind.Writer)
+                .Select(person => person.Name);
+
+            var cover = item.GetImageInfo(ImageType.Primary, 0);
+            if (cover is { IsLocalFile: false })
+            {
+                cover = await library.ConvertImageToLocal(item, cover, 0);
+            }
+
+            var metadata = new BookMetadata(
+                item.Name,
+                item.ForcedSortName,
+                authors.ToArray(),
+                item.Overview,
+                item.PremiereDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+                    ?? item.ProductionYear?.ToString(CultureInfo.InvariantCulture),
+                item.Studios,
+                item.Genres,
+                item.Tags,
+                item.SeriesName,
+                item.IndexNumber?.ToString(CultureInfo.InvariantCulture),
+                item.PreferredMetadataLanguage,
+                item.ProviderIds,
+                cover?.Path);
+
+            var changed = await EpubMetadataWriter.SyncAsync(path, metadata, cancellationToken);
+            return Ok(new
+            {
+                changed,
+                message = changed ? "Metadata synchronized to the EPUB." : "The EPUB is already synchronized."
+            });
+        }
+        catch (InvalidDataException exception)
+        {
+            logger.LogWarning(exception, "Bookbind could not validate EPUB for item {ItemId}", itemId);
+            return UnprocessableEntity(new { message = "Could not sync this EPUB. " + exception.Message });
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(exception, "Bookbind failed to synchronize item {ItemId}", itemId);
+            return StatusCode(StatusCodes.Status500InternalServerError,
+                new { message = "Could not sync the EPUB. Check the Jellyfin server log for details." });
+        }
+        finally
+        {
+            InProgress.TryRemove(path, out _);
+        }
+    }
+}
