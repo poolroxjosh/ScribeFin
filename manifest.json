@@ -8,6 +8,14 @@
     "category": "Metadata",
     "versions": [
       {
+        "version": "1.0.3.0",
+        "changelog": "Accept and normalize a trailing line ending in the EPUB mimetype entry.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/poolroxjosh/ScribeFin/main/packages/scribefin-1.0.3.0.zip",
+        "checksum": "8f748a75c2527fc32ca0b08dc05202e9",
+        "timestamp": "2026-12-09T06:33:47Z"
+      },
+      {
         "version": "1.0.2.0",
         "changelog": "Distinguish missing EPUBs from filesystem permission errors and report the Jellyfin library path.",
         "targetAbi": "12.4.0.0",

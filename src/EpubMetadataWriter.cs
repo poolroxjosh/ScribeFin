@@ -18,7 +18,7 @@ internal static class EpubMetadataWriter
 {
     internal static readonly XNamespace Opf = "http://www.idpf.org/2007/opf";
     internal static readonly XNamespace Dc = "http://purl.org/dc/elements/1.1/";
-    private const string Mimetype = "application/epub+zip";
+    private static ReadOnlySpan<byte> Mimetype => "application/epub+zip"u8;
 
     public static async Task<bool> SyncAsync(string path, BookMetadata metadata, ILogger logger, CancellationToken cancellationToken)
     {
@@ -37,6 +37,8 @@ internal static class EpubMetadataWriter
             await using (var input = OpenLibraryFile(path))
             using (var source = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true))
             {
+                var sourceMimetype = source.Entries.FirstOrDefault();
+                var repairMimetype = MimetypeNeedsRepair(sourceMimetype);
                 var package = ReadPackage(source, out var packagePath);
                 var original = new XDocument(package);
                 var fields = new PackageMetadata(package);
@@ -45,14 +47,16 @@ internal static class EpubMetadataWriter
                     ? null
                     : EpubCover.Apply(source, packagePath, fields, metadata.CoverPath);
 
-                if (XNode.DeepEquals(original, package) && (cover is null || !cover.Changed))
+                var packageChanged = !XNode.DeepEquals(original, package);
+                if (!repairMimetype && !packageChanged && (cover is null || !cover.Changed))
                 {
                     return false;
                 }
 
-                if (fields.IsEpub3)
+                if (fields.IsEpub3 && (packageChanged || cover is { Changed: true }))
                 {
                     fields.UpsertMeta("dcterms:modified", DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture));
+                    packageChanged = true;
                 }
 
                 var options = new FileStreamOptions
@@ -71,7 +75,10 @@ internal static class EpubMetadataWriter
                     temporaryExists = true;
                     using (var target = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
                     {
-                        await CopyAsync(source.GetEntry("mimetype")!, target, CompressionLevel.NoCompression, cancellationToken);
+                        using (var mime = CreateEntry(target, "mimetype", sourceMimetype, CompressionLevel.NoCompression).Open())
+                        {
+                            mime.Write(Mimetype);
+                        }
                         foreach (var entry in source.Entries)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
@@ -80,7 +87,7 @@ internal static class EpubMetadataWriter
                                 continue;
                             }
 
-                            if (entry.FullName == packagePath)
+                            if (entry.FullName == packagePath && packageChanged)
                             {
                                 await using var xml = CreateEntry(target, packagePath, entry).Open();
                                 await using var writer = XmlWriter.Create(xml, new XmlWriterSettings
@@ -114,6 +121,10 @@ internal static class EpubMetadataWriter
                     }
                     output.Position = 0;
                     using var verification = new ZipArchive(output, ZipArchiveMode.Read, leaveOpen: true);
+                    if (MimetypeNeedsRepair(verification.Entries.FirstOrDefault()))
+                    {
+                        throw new InvalidDataException("The rewritten archive has an invalid EPUB mimetype entry.");
+                    }
                     var verified = ReadPackage(verification, out var verifiedPath);
                     if (verifiedPath != packagePath || !SameXml(package.Root!, verified.Root!))
                     {
@@ -131,7 +142,8 @@ internal static class EpubMetadataWriter
                     foreach (var entry in source.Entries)
                     {
                         var copy = verification.GetEntry(entry.FullName);
-                        if (copy is null || (entry.FullName != packagePath && entry.FullName != cover?.EntryPath
+                        if (copy is null || (entry.FullName != "mimetype" && entry.FullName != packagePath
+                            && entry.FullName != cover?.EntryPath
                             && (copy.Length != entry.Length || copy.Crc32 != entry.Crc32)))
                         {
                             throw new InvalidDataException("An existing EPUB resource changed during the rewrite.");
@@ -204,22 +216,33 @@ internal static class EpubMetadataWriter
         }
     }
 
+    private static bool MimetypeNeedsRepair(ZipArchiveEntry? entry)
+    {
+        if (entry is null || entry.FullName != "mimetype")
+        {
+            throw new InvalidDataException("The first archive entry must be the EPUB mimetype file.");
+        }
+
+        var suffixLength = entry.Length - Mimetype.Length;
+        if (suffixLength is < 0 or > 2)
+        {
+            throw new InvalidDataException("The mimetype entry does not identify an EPUB.");
+        }
+
+        Span<byte> data = stackalloc byte[Mimetype.Length + (int)suffixLength];
+        using var content = entry.Open();
+        content.ReadExactly(data);
+        var suffix = data[Mimetype.Length..];
+        if (!data[..Mimetype.Length].SequenceEqual(Mimetype) || content.ReadByte() != -1
+            || !(suffix.IsEmpty || suffix.SequenceEqual("\n"u8) || suffix.SequenceEqual("\r\n"u8)))
+        {
+            throw new InvalidDataException("The mimetype entry does not identify an EPUB.");
+        }
+        return !suffix.IsEmpty;
+    }
+
     private static XDocument ReadPackage(ZipArchive archive, out string packagePath)
     {
-        if (archive.Entries.Count == 0 || archive.Entries[0].FullName != "mimetype"
-            || archive.Entries[0].Length != Mimetype.Length)
-        {
-            throw new InvalidDataException("This archive does not have an EPUB mimetype entry.");
-        }
-
-        using (var mime = new StreamReader(archive.Entries[0].Open()))
-        {
-            if (mime.ReadToEnd() != Mimetype)
-            {
-                throw new InvalidDataException("This archive is not an EPUB.");
-            }
-        }
-
         if (archive.Entries.Select(entry => entry.FullName).Distinct(StringComparer.Ordinal).Count() != archive.Entries.Count
             || archive.GetEntry("META-INF/signatures.xml") is not null
             || archive.GetEntry("META-INF/rights.xml") is not null)
