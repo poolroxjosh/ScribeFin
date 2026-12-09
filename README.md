@@ -6,10 +6,10 @@ Bookbind adds **Sync Metadata to File** to the three-dot menu for local EPUB boo
 
 Bookbind 1.0 targets Jellyfin Server **12.4** and its bundled Jellyfin Web client.
 
-1. Open **Dashboard → Plugins → Repositories**, then add a repository named **Bookbind**.
+1. Open **Dashboard → Plugins → Manage Repositories**, then add a repository named **Bookbind**.
 2. Paste `https://raw.githubusercontent.com/poolroxjosh/jellyfin-metadata-writer/main/manifest.json`.
-3. Open **Catalog**, install **Bookbind**, then restart Jellyfin.
-4. Open an EPUB book in Jellyfin Web and choose **⋯ → Sync Metadata to File**. Reload the page if it was open during installation.
+3. Return to **Plugins**, search for **Bookbind**, select **Install**, then restart Jellyfin.
+4. Open an EPUB book in Jellyfin Web and choose **⋯ → Sync Metadata to File**. Hard-refresh the page if it was open during installation.
 
 Jellyfin needs permission to read the EPUB and write and replace files in its containing directory. For a container, mount the books directory read-write.
 
