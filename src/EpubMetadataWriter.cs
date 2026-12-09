@@ -2,8 +2,9 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Xml;
 using System.Xml.Linq;
+using Microsoft.Extensions.Logging;
 
-namespace Jellyfin.Plugin.Bookbind;
+namespace Jellyfin.Plugin.ScribeFin;
 
 internal sealed record BookMetadata(
     string Title, string? SortTitle, string[] Authors, string? Description, string? PublicationDate,
@@ -16,7 +17,7 @@ internal static class EpubMetadataWriter
     internal static readonly XNamespace Dc = "http://purl.org/dc/elements/1.1/";
     private const string Mimetype = "application/epub+zip";
 
-    public static async Task<bool> SyncAsync(string path, BookMetadata metadata, CancellationToken cancellationToken)
+    public static async Task<bool> SyncAsync(string path, BookMetadata metadata, ILogger logger, CancellationToken cancellationToken)
     {
         var file = new FileInfo(path);
         if (!file.Exists)
@@ -31,109 +32,114 @@ internal static class EpubMetadataWriter
         var originalLength = file.Length;
         var originalWriteTime = file.LastWriteTimeUtc;
         UnixFileMode? mode = OperatingSystem.IsWindows() ? null : File.GetUnixFileMode(path);
-        var temporary = Path.Combine(file.DirectoryName!, $".bookbind-{Guid.NewGuid():N}.tmp");
+        var temporary = Path.Combine(file.DirectoryName!, $".scribefin-{Guid.NewGuid():N}.tmp");
 
+        var temporaryExists = false;
         try
         {
-            await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            using var source = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true);
-            var package = ReadPackage(source, out var packagePath);
-            var original = new XDocument(package);
-            var fields = new PackageMetadata(package);
-            fields.Apply(metadata);
-            var cover = metadata.CoverPath is null
-                ? null
-                : EpubCover.Apply(source, packagePath, fields, metadata.CoverPath);
+            // Close the original and temporary file handles before replacing the EPUB.
+            await using (var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            using (var source = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true))
+            {
+                var package = ReadPackage(source, out var packagePath);
+                var original = new XDocument(package);
+                var fields = new PackageMetadata(package);
+                fields.Apply(metadata);
+                var cover = metadata.CoverPath is null
+                    ? null
+                    : EpubCover.Apply(source, packagePath, fields, metadata.CoverPath);
 
-            if (XNode.DeepEquals(original, package) && (cover is null || !cover.Changed))
-            {
-                return false;
-            }
-
-            if (fields.IsEpub3)
-            {
-                fields.UpsertMeta("dcterms:modified", DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture));
-            }
-
-            var options = new FileStreamOptions
-            {
-                Mode = FileMode.CreateNew,
-                Access = FileAccess.ReadWrite,
-                Options = FileOptions.Asynchronous
-            };
-            if (!OperatingSystem.IsWindows())
-            {
-                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            }
-
-            await using (var output = new FileStream(temporary, options))
-            {
-                using (var target = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+                if (XNode.DeepEquals(original, package) && (cover is null || !cover.Changed))
                 {
-                    await CopyAsync(source.GetEntry("mimetype")!, target, CompressionLevel.NoCompression, cancellationToken);
+                    return false;
+                }
+
+                if (fields.IsEpub3)
+                {
+                    fields.UpsertMeta("dcterms:modified", DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture));
+                }
+
+                var options = new FileStreamOptions
+                {
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.ReadWrite,
+                    Options = FileOptions.Asynchronous
+                };
+                if (!OperatingSystem.IsWindows())
+                {
+                    options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                }
+
+                await using (var output = new FileStream(temporary, options))
+                {
+                    temporaryExists = true;
+                    using (var target = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+                    {
+                        await CopyAsync(source.GetEntry("mimetype")!, target, CompressionLevel.NoCompression, cancellationToken);
+                        foreach (var entry in source.Entries)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            if (entry.FullName == "mimetype")
+                            {
+                                continue;
+                            }
+
+                            if (entry.FullName == packagePath)
+                            {
+                                await using var xml = CreateEntry(target, packagePath, entry).Open();
+                                await using var writer = XmlWriter.Create(xml, new XmlWriterSettings
+                                {
+                                    Async = true,
+                                    NewLineHandling = NewLineHandling.Entitize
+                                });
+                                await package.SaveAsync(writer, cancellationToken);
+                            }
+                            else if (cover is { Changed: true } && entry.FullName == cover.EntryPath)
+                            {
+                                await WriteCoverAsync(target, cover, entry, cancellationToken);
+                            }
+                            else
+                            {
+                                await CopyAsync(entry, target, CompressionLevel.Optimal, cancellationToken);
+                            }
+                        }
+
+                        if (cover is { Changed: true, IsNew: true })
+                        {
+                            await WriteCoverAsync(target, cover, null, cancellationToken);
+                        }
+                    }
+
+                    output.Flush(flushToDisk: true);
+                    output.Position = 0;
+                    if (!IsStoredMimetype(output))
+                    {
+                        throw new InvalidDataException("The rewritten archive has an invalid EPUB mimetype entry.");
+                    }
+                    output.Position = 0;
+                    using var verification = new ZipArchive(output, ZipArchiveMode.Read, leaveOpen: true);
+                    var verified = ReadPackage(verification, out var verifiedPath);
+                    if (verifiedPath != packagePath || !SameXml(package.Root!, verified.Root!))
+                    {
+                        throw new InvalidDataException("The rewritten package metadata failed validation.");
+                    }
+                    if (verification.Entries.Count != source.Entries.Count + (cover is { IsNew: true } ? 1 : 0))
+                    {
+                        throw new InvalidDataException("The rewritten archive has the wrong number of resources.");
+                    }
+                    if (cover is not null && !EpubCover.Matches(verification.GetEntry(cover.EntryPath), cover.Bytes))
+                    {
+                        throw new InvalidDataException("The rewritten cover failed validation.");
+                    }
+
                     foreach (var entry in source.Entries)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        if (entry.FullName == "mimetype")
+                        var copy = verification.GetEntry(entry.FullName);
+                        if (copy is null || (entry.FullName != packagePath && entry.FullName != cover?.EntryPath
+                            && (copy.Length != entry.Length || copy.Crc32 != entry.Crc32)))
                         {
-                            continue;
+                            throw new InvalidDataException("An existing EPUB resource changed during the rewrite.");
                         }
-
-                        if (entry.FullName == packagePath)
-                        {
-                            await using var xml = CreateEntry(target, packagePath, entry).Open();
-                            await using var writer = XmlWriter.Create(xml, new XmlWriterSettings
-                            {
-                                Async = true,
-                                NewLineHandling = NewLineHandling.Entitize
-                            });
-                            await package.SaveAsync(writer, cancellationToken);
-                        }
-                        else if (cover is { Changed: true } && entry.FullName == cover.EntryPath)
-                        {
-                            await WriteCoverAsync(target, cover, entry, cancellationToken);
-                        }
-                        else
-                        {
-                            await CopyAsync(entry, target, CompressionLevel.Optimal, cancellationToken);
-                        }
-                    }
-
-                    if (cover is { Changed: true, IsNew: true })
-                    {
-                        await WriteCoverAsync(target, cover, null, cancellationToken);
-                    }
-                }
-
-                output.Flush(flushToDisk: true);
-                output.Position = 0;
-                if (!IsStoredMimetype(output))
-                {
-                    throw new InvalidDataException("The rewritten archive has an invalid EPUB mimetype entry.");
-                }
-                output.Position = 0;
-                using var verification = new ZipArchive(output, ZipArchiveMode.Read, leaveOpen: true);
-                var verified = ReadPackage(verification, out var verifiedPath);
-                if (verifiedPath != packagePath || !SameXml(package.Root!, verified.Root!))
-                {
-                    throw new InvalidDataException("The rewritten package metadata failed validation.");
-                }
-                if (verification.Entries.Count != source.Entries.Count + (cover is { IsNew: true } ? 1 : 0))
-                {
-                    throw new InvalidDataException("The rewritten archive has the wrong number of resources.");
-                }
-                if (cover is not null && !EpubCover.Matches(verification.GetEntry(cover.EntryPath), cover.Bytes))
-                {
-                    throw new InvalidDataException("The rewritten cover failed validation.");
-                }
-
-                foreach (var entry in source.Entries)
-                {
-                    var copy = verification.GetEntry(entry.FullName);
-                    if (copy is null || (entry.FullName != packagePath && entry.FullName != cover?.EntryPath
-                        && (copy.Length != entry.Length || copy.Crc32 != entry.Crc32)))
-                    {
-                        throw new InvalidDataException("An existing EPUB resource changed during the rewrite.");
                     }
                 }
             }
@@ -152,11 +158,22 @@ internal static class EpubMetadataWriter
             }
 
             File.Replace(temporary, path, destinationBackupFileName: null);
+            temporaryExists = false;
             return true;
         }
         finally
         {
-            File.Delete(temporary);
+            if (temporaryExists)
+            {
+                try
+                {
+                    File.Delete(temporary);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    logger.LogWarning(exception, "ScribeFin could not remove temporary EPUB {TemporaryPath}", temporary);
+                }
+            }
         }
     }
 

@@ -1,10 +1,12 @@
 using System.Xml.Linq;
-using static Jellyfin.Plugin.Bookbind.EpubMetadataWriter;
+using static Jellyfin.Plugin.ScribeFin.EpubMetadataWriter;
 
-namespace Jellyfin.Plugin.Bookbind;
+namespace Jellyfin.Plugin.ScribeFin;
 
 internal sealed class PackageMetadata
 {
+    // Keep the original marker so EPUBs written by Bookbind can be synchronized in place.
+    private const string TagMarker = "bookbind:tags";
     private readonly XElement _root;
     private readonly XElement _metadata;
 
@@ -70,7 +72,7 @@ internal sealed class PackageMetadata
         SetOne(Dc + "language", book.Language);
         SetMany(Dc + "publisher", _metadata.Elements(Dc + "publisher").ToArray(), book.Publishers);
 
-        var priorTags = Metas.FirstOrDefault(e => (string?)e.Attribute("name") == "bookbind:tags");
+        var priorTags = Metas.FirstOrDefault(e => (string?)e.Attribute("name") == TagMarker);
         var cachedTags = (string?)priorTags?.Attribute("content");
         var subjects = _metadata.Elements(Dc + "subject").ToArray();
         var genres = Clean(book.Genres);
@@ -86,7 +88,7 @@ internal sealed class PackageMetadata
             SetMany(Dc + "subject", subjects, merged);
             if (tags.Length > 0)
             {
-                UpsertLegacyMeta("bookbind:tags", string.Join('\n', tags));
+                UpsertLegacyMeta(TagMarker, string.Join('\n', tags));
             }
         }
 
@@ -205,7 +207,7 @@ internal sealed class PackageMetadata
         var id = (string?)element.Attribute("id");
         if (id is null or "")
         {
-            id = NewId("bookbind-" + element.Name.LocalName);
+            id = NewId("scribefin-" + element.Name.LocalName);
             element.SetAttributeValue("id", id);
         }
         return id;
@@ -262,7 +264,7 @@ internal sealed class PackageMetadata
             return;
         }
 
-        var anchor = new XComment("Bookbind insertion point");
+        var anchor = new XComment("ScribeFin insertion point");
         existing[0].AddBeforeSelf(anchor);
         foreach (var element in existing)
         {

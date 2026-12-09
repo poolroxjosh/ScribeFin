@@ -1,4 +1,4 @@
-function bookbindCanSync(item, user) {
+function scribefinCanSync(item, user) {
     return user?.Policy?.IsAdministrator === true
         && item.Type === 'Book'
         && !item.IsFolder
@@ -7,12 +7,12 @@ function bookbindCanSync(item, user) {
         && !/^[a-z][a-z\d+.-]*:\/\//i.test(item.Path);
 }
 
-function bookbindSync(client, itemId, toast, done) {
+function scribefinSync(client, itemId, toast, done) {
     toast('Synchronizing metadata to file…');
     Promise.resolve()
         .then(() => client.ajax({
             type: 'POST',
-            url: client.getUrl('Bookbind/Items/' + encodeURIComponent(itemId) + '/Sync'),
+            url: client.getUrl('ScribeFin/Items/' + encodeURIComponent(itemId) + '/Sync'),
             dataType: 'json'
         }))
         .then(result => toast(result.message))

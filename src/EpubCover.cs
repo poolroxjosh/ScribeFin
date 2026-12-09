@@ -1,9 +1,9 @@
 using System.IO.Compression;
 using System.Xml.Linq;
 using SkiaSharp;
-using static Jellyfin.Plugin.Bookbind.EpubMetadataWriter;
+using static Jellyfin.Plugin.ScribeFin.EpubMetadataWriter;
 
-namespace Jellyfin.Plugin.Bookbind;
+namespace Jellyfin.Plugin.ScribeFin;
 
 internal sealed record EpubCover(string EntryPath, byte[] Bytes, bool IsNew, bool Changed)
 {
@@ -61,14 +61,14 @@ internal sealed record EpubCover(string EntryPath, byte[] Bytes, bool IsNew, boo
         var output = GetImage(original, originalFormat, codec, isJpeg ? SKEncodedImageFormat.Jpeg : SKEncodedImageFormat.Png);
         var type = isJpeg ? "image/jpeg" : "image/png";
         var extension = isJpeg ? ".jpg" : ".png";
-        var name = "bookbind-cover" + extension;
+        var name = "scribefin-cover" + extension;
         for (var suffix = 2; archive.GetEntry(ResolvePath(packagePath, name)) is not null
             || files.Any(e => (string?)e.Attribute("href") == name); suffix++)
         {
-            name = FormattableString.Invariant($"bookbind-cover-{suffix}{extension}");
+            name = FormattableString.Invariant($"scribefin-cover-{suffix}{extension}");
         }
 
-        var id = package.NewId("bookbind-cover");
+        var id = package.NewId("scribefin-cover");
         var item = new XElement(Opf + "item", new XAttribute("id", id), new XAttribute("href", name),
             new XAttribute("media-type", type));
         package.Manifest.Add(item);

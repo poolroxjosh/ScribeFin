@@ -1,19 +1,19 @@
 [
   {
     "guid": "9aa219d2-3579-497c-a7c0-e79b84fbc4f6",
-    "name": "Bookbind",
+    "name": "ScribeFin",
     "overview": "Write Jellyfin book metadata and primary cover art into EPUB files.",
     "description": "Administrator-controlled metadata and cover synchronization from the Jellyfin Web item menu.",
     "owner": "poolroxjosh",
     "category": "Metadata",
     "versions": [
       {
-        "version": "1.0.0.0",
-        "changelog": "Manual EPUB metadata and primary cover synchronization from the item menu.",
+        "version": "1.0.1.0",
+        "changelog": "Renamed Bookbind to ScribeFin, closed file handles before replacement, and improved permission errors.",
         "targetAbi": "12.4.0.0",
-        "sourceUrl": "https://raw.githubusercontent.com/poolroxjosh/jellyfin-metadata-writer/main/packages/bookbind-1.0.0.0.zip",
-        "checksum": "7349fe5a6ea4c6d10053aac61336436d",
-        "timestamp": "2026-12-09T05:50:36Z"
+        "sourceUrl": "https://raw.githubusercontent.com/poolroxjosh/ScribeFin/main/packages/scribefin-1.0.1.0.zip",
+        "checksum": "0b0a916a3e7fe6d52491aaee91b93d11",
+        "timestamp": "2026-12-09T06:05:17Z"
       }
     ]
   }

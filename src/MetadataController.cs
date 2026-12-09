@@ -10,10 +10,10 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 
-namespace Jellyfin.Plugin.Bookbind;
+namespace Jellyfin.Plugin.ScribeFin;
 
 [ApiController]
-[Route("Bookbind/Items/{itemId:guid}/Sync")]
+[Route("ScribeFin/Items/{itemId:guid}/Sync")]
 [Authorize(Policy = Policies.RequiresElevation)]
 public sealed class MetadataController(ILibraryManager library, ILogger<MetadataController> logger) : ControllerBase
 {
@@ -64,21 +64,30 @@ public sealed class MetadataController(ILibraryManager library, ILogger<Metadata
                 item.ProviderIds,
                 cover?.Path);
 
-            var changed = await EpubMetadataWriter.SyncAsync(path, metadata, cancellationToken);
+            var changed = await EpubMetadataWriter.SyncAsync(path, metadata, logger, cancellationToken);
             return Ok(new
             {
                 changed,
                 message = changed ? "Metadata synchronized to the EPUB." : "The EPUB is already synchronized."
             });
         }
+        catch (UnauthorizedAccessException exception)
+        {
+            logger.LogWarning(exception, "ScribeFin was denied filesystem access while synchronizing item {ItemId} at {EpubPath}",
+                itemId, path);
+            return StatusCode(StatusCodes.Status403Forbidden, new
+            {
+                message = "Jellyfin was denied filesystem access. Give its service account permission to read the EPUB and create and replace files in its folder."
+            });
+        }
         catch (InvalidDataException exception)
         {
-            logger.LogWarning(exception, "Bookbind could not validate EPUB for item {ItemId}", itemId);
+            logger.LogWarning(exception, "ScribeFin could not validate EPUB for item {ItemId}", itemId);
             return UnprocessableEntity(new { message = "Could not sync this EPUB. " + exception.Message });
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(exception, "Bookbind failed to synchronize item {ItemId}", itemId);
+            logger.LogError(exception, "ScribeFin failed to synchronize item {ItemId}", itemId);
             return StatusCode(StatusCodes.Status500InternalServerError,
                 new { message = "Could not sync the EPUB. Check the Jellyfin server log for details." });
         }

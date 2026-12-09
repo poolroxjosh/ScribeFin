@@ -1,17 +1,21 @@
-# Bookbind for Jellyfin
+# ScribeFin for Jellyfin
 
-Bookbind adds **Sync Metadata to File** to the three-dot menu for local EPUB books in Jellyfin Web. Use it after editing a book’s metadata or primary image to write those changes into the file itself. Only administrators can see and run the action.
+ScribeFin adds **Sync Metadata to File** to the three-dot menu for local EPUB books in Jellyfin Web. Use it after editing a book’s metadata or primary image to write those changes into the file itself. Only administrators can see and run the action.
 
 ## Install
 
-Bookbind 1.0 targets Jellyfin Server **12.4** and its bundled Jellyfin Web client.
+ScribeFin targets Jellyfin Server **12.4** and its bundled Jellyfin Web client.
 
-1. Open **Dashboard → Plugins → Manage Repositories**, then add a repository named **Bookbind**.
-2. Paste `https://raw.githubusercontent.com/poolroxjosh/jellyfin-metadata-writer/main/manifest.json`.
-3. Return to **Plugins**, search for **Bookbind**, select **Install**, then restart Jellyfin.
+1. Open **Dashboard → Plugins → Manage Repositories**, then add a repository named **ScribeFin**.
+2. Paste `https://raw.githubusercontent.com/poolroxjosh/ScribeFin/main/manifest.json`.
+3. Return to **Plugins**, search for **ScribeFin**, select **Install**, then restart Jellyfin.
 4. Open an EPUB book in Jellyfin Web and choose **⋯ → Sync Metadata to File**. Hard-refresh the page if it was open during installation.
 
-Jellyfin needs permission to read the EPUB and write and replace files in its containing directory. For a container, mount the books directory read-write.
+If you installed Bookbind 1.0, update its repository entry to the URL above and install ScribeFin 1.0.1.0. It uses the same plugin ID. Restart Jellyfin to activate the update.
+
+### If Jellyfin reports permission denied
+
+Jellyfin must be able to read the EPUB and create and replace files in its containing directory. For a container, check that the mount is read-write and that the host or NAS permissions grant the account running Jellyfin permission to replace the existing EPUB. Permissions to edit Jellyfin metadata or create a new file alone are insufficient to replace an existing file on some shares. The server log identifies the affected EPUB.
 
 ## What it writes
 
@@ -27,18 +31,18 @@ Jellyfin needs permission to read the EPUB and write and replace files in its co
 | ISBN, ISSN, DOI, ASIN, OCLC, and LCCN when present | Dublin Core identifiers |
 | Primary image | Embedded EPUB cover |
 
-Bookbind keeps embedded values when the corresponding Jellyfin fields are blank. It preserves unrelated metadata, chapters, resources, and the EPUB’s publication identifier. Reading progress and favorites stay in Jellyfin. The sync uses the current saved Jellyfin values, so save your changes in the editor before running it.
+ScribeFin keeps embedded values when the corresponding Jellyfin fields are blank. It preserves unrelated metadata, chapters, resources, and the EPUB’s publication identifier. Reading progress and favorites stay in Jellyfin. The sync uses the current saved Jellyfin values, so save your changes in the editor before running it.
 
-Bookbind checks for changes before writing. When a write is needed, it rebuilds and validates the archive in a temporary file beside the original, then replaces the original in one filesystem operation. If the EPUB already matches, it leaves the file untouched.
+ScribeFin checks for changes before writing. When a write is needed, it rebuilds and validates the archive in a temporary file beside the original, then replaces the original in one filesystem operation. If the EPUB already matches, it leaves the file untouched.
 
-Signed, DRM-protected, and multi-rendition EPUBs are rejected. Existing covers retain their resource path and format. Bookbind supports JPEG, PNG, GIF, and WebP cover resources. Replacing a GIF cover requires a GIF primary image. If a book has no declared cover, Bookbind embeds the primary image as JPEG or PNG.
+Signed, DRM-protected, and multi-rendition EPUBs are rejected. Existing covers retain their resource path and format. ScribeFin supports JPEG, PNG, GIF, and WebP cover resources. Replacing a GIF cover requires a GIF primary image. If a book has no declared cover, ScribeFin embeds the primary image as JPEG or PNG.
 
 ## Jellyfin Web compatibility
 
-The item menu extension targets the shared menu bundle in the official Jellyfin Web 12.4 distribution. Bookbind serves the modified bundle at request time without editing files in the web installation. A separately hosted or rebuilt web client and native client menus do not get the action. Clear any reverse-proxy cache for the menu bundle after installation if your proxy caches Jellyfin’s web assets.
+The item menu extension targets the shared menu bundle in the official Jellyfin Web 12.4 distribution. ScribeFin serves the modified bundle at request time without editing files in the web installation. A separately hosted or rebuilt web client and native client menus do not get the action. Clear any reverse-proxy cache for the menu bundle after installation if your proxy caches Jellyfin’s web assets.
 
-The administrator API is `POST /Bookbind/Items/{itemId}/Sync` and uses Jellyfin’s normal authentication. The server resolves the item, EPUB path, metadata, and cover.
+The administrator API is `POST /ScribeFin/Items/{itemId}/Sync` and uses Jellyfin’s normal authentication. The server resolves the item, EPUB path, metadata, and cover.
 
 ## Build
 
-Run `dotnet build src/Bookbind.csproj -c Release` using the .NET 10 SDK, then run `python3 scripts/package.py` to create the install ZIP and update the manifest. The install ZIP contains `Jellyfin.Plugin.Bookbind.dll` at its root. Jellyfin provides the runtime dependencies.
+Run `dotnet build src/ScribeFin.csproj -c Release` using the .NET 10 SDK, then run `python3 scripts/package.py` to create the install ZIP and update the manifest. The install ZIP contains `Jellyfin.Plugin.ScribeFin.dll` at its root. Jellyfin provides the runtime dependencies.

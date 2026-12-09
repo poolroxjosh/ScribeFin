@@ -8,17 +8,17 @@ using MediaBrowser.Common.Configuration;
 using MediaBrowser.Controller;
 using MediaBrowser.Controller.Plugins;
 
-namespace Jellyfin.Plugin.Bookbind;
+namespace Jellyfin.Plugin.ScribeFin;
 
 public sealed class ServiceRegistrator : IPluginServiceRegistrator
 {
     public void RegisterServices(IServiceCollection services, IServerApplicationHost applicationHost)
     {
-        services.AddSingleton<IStartupFilter, BookbindWebFilter>();
+        services.AddSingleton<IStartupFilter, ScribeFinWebFilter>();
     }
 }
 
-internal sealed class BookbindWebFilter(IApplicationPaths paths, ILogger<BookbindWebFilter> logger) : IStartupFilter
+internal sealed class ScribeFinWebFilter(IApplicationPaths paths, ILogger<ScribeFinWebFilter> logger) : IStartupFilter
 {
     // This is the shared single-item menu in the official 12.4 web distribution.
     private const string Bundle = "55802.b00020c60314d5693fef.chunk.js";
@@ -59,21 +59,21 @@ internal sealed class BookbindWebFilter(IApplicationPaths paths, ILogger<Bookbin
         {
             var original = File.ReadAllText(Path.Combine(paths.WebPath, Bundle));
             using var stream = Assembly.GetExecutingAssembly()
-                .GetManifestResourceStream("Jellyfin.Plugin.Bookbind.ContextMenu.js")
-                ?? throw new InvalidOperationException("The Bookbind menu script is missing.");
+                .GetManifestResourceStream("Jellyfin.Plugin.ScribeFin.ContextMenu.js")
+                ?? throw new InvalidOperationException("The ScribeFin menu script is missing.");
             using var reader = new StreamReader(stream);
             var script = reader.ReadToEnd();
             return ReplaceOnce(
                 ReplaceOnce(
                     ReplaceOnce(original, ModuleAnchor, ModuleAnchor + script),
                     CommandAnchor,
-                    CommandAnchor + "bookbindCanSync(r,o)&&d.push({name:\"Sync Metadata to File\",id:\"bookbind-sync\",icon:\"save\"}),"),
+                    CommandAnchor + "scribefinCanSync(r,o)&&d.push({name:\"Sync Metadata to File\",id:\"scribefin-sync\",icon:\"save\"}),"),
                 DispatchAnchor,
-                "case\"bookbind-sync\":bookbindSync(m,s,f.A,S(o,t));break;" + DispatchAnchor);
+                "case\"scribefin-sync\":scribefinSync(m,s,f.A,S(o,t));break;" + DispatchAnchor);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            logger.LogWarning(ex, "Bookbind could not attach to the Jellyfin Web item menu");
+            logger.LogWarning(ex, "ScribeFin could not attach to the Jellyfin Web item menu");
             return null;
         }
     }
