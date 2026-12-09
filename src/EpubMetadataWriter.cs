@@ -11,6 +11,9 @@ internal sealed record BookMetadata(
     string[] Publishers, string[] Genres, string[] Tags, string? Series, string? SeriesIndex,
     string? Language, IReadOnlyDictionary<string, string> Identifiers, string? CoverPath);
 
+internal sealed class EpubPathUnavailableException(Exception cause)
+    : IOException("The EPUB or its containing directory could not be found.", cause);
+
 internal static class EpubMetadataWriter
 {
     internal static readonly XNamespace Opf = "http://www.idpf.org/2007/opf";
@@ -20,14 +23,7 @@ internal static class EpubMetadataWriter
     public static async Task<bool> SyncAsync(string path, BookMetadata metadata, ILogger logger, CancellationToken cancellationToken)
     {
         var file = new FileInfo(path);
-        if (!file.Exists)
-        {
-            throw new InvalidDataException("The library file is missing.");
-        }
-        if (file.LinkTarget is not null || file.IsReadOnly)
-        {
-            throw new InvalidDataException("The library file is a symbolic link or is marked read-only.");
-        }
+        CheckLibraryPath(file);
 
         var originalLength = file.Length;
         var originalWriteTime = file.LastWriteTimeUtc;
@@ -38,7 +34,7 @@ internal static class EpubMetadataWriter
         try
         {
             // Close the original and temporary file handles before replacing the EPUB.
-            await using (var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            await using (var input = OpenLibraryFile(path))
             using (var source = new ZipArchive(input, ZipArchiveMode.Read, leaveOpen: true))
             {
                 var package = ReadPackage(source, out var packagePath);
@@ -146,8 +142,8 @@ internal static class EpubMetadataWriter
 
             cancellationToken.ThrowIfCancellationRequested();
             file.Refresh();
-            if (!file.Exists || file.Length != originalLength || file.LastWriteTimeUtc != originalWriteTime
-                || file.LinkTarget is not null)
+            CheckLibraryPath(file);
+            if (file.Length != originalLength || file.LastWriteTimeUtc != originalWriteTime)
             {
                 throw new InvalidDataException("The EPUB changed during synchronization. Try again.");
             }
@@ -174,6 +170,37 @@ internal static class EpubMetadataWriter
                     logger.LogWarning(exception, "ScribeFin could not remove temporary EPUB {TemporaryPath}", temporary);
                 }
             }
+        }
+    }
+
+    private static void CheckLibraryPath(FileInfo file)
+    {
+        FileAttributes attributes;
+        try
+        {
+            // FileInfo.Exists can return false on a permission or mount error.
+            attributes = File.GetAttributes(file.FullName);
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new EpubPathUnavailableException(exception);
+        }
+
+        if (file.LinkTarget is not null || attributes.HasFlag(FileAttributes.ReadOnly))
+        {
+            throw new InvalidDataException("The library file is a symbolic link or is marked read-only.");
+        }
+    }
+
+    private static FileStream OpenLibraryFile(string path)
+    {
+        try
+        {
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw new EpubPathUnavailableException(exception);
         }
     }
 

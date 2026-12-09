@@ -71,23 +71,31 @@ public sealed class MetadataController(ILibraryManager library, ILogger<Metadata
                 message = changed ? "Metadata synchronized to the EPUB." : "The EPUB is already synchronized."
             });
         }
+        catch (EpubPathUnavailableException exception)
+        {
+            logger.LogWarning(exception, "ScribeFin could not find the EPUB for item {ItemId} at {EpubPath}", itemId, path);
+            return NotFound(new
+            {
+                message = $"Jellyfin could not find the EPUB or its folder at \"{path}\". Check the library path and media mount."
+            });
+        }
         catch (UnauthorizedAccessException exception)
         {
             logger.LogWarning(exception, "ScribeFin was denied filesystem access while synchronizing item {ItemId} at {EpubPath}",
                 itemId, path);
             return StatusCode(StatusCodes.Status403Forbidden, new
             {
-                message = "Jellyfin was denied filesystem access. Give its service account permission to read the EPUB and create and replace files in its folder."
+                message = $"Jellyfin was denied filesystem access while syncing \"{path}\". Its service account needs permission to read the EPUB and create and replace files in its folder."
             });
         }
         catch (InvalidDataException exception)
         {
-            logger.LogWarning(exception, "ScribeFin could not validate EPUB for item {ItemId}", itemId);
+            logger.LogWarning(exception, "ScribeFin could not validate EPUB for item {ItemId} at {EpubPath}", itemId, path);
             return UnprocessableEntity(new { message = "Could not sync this EPUB. " + exception.Message });
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            logger.LogError(exception, "ScribeFin failed to synchronize item {ItemId}", itemId);
+            logger.LogError(exception, "ScribeFin failed to synchronize item {ItemId} at {EpubPath}", itemId, path);
             return StatusCode(StatusCodes.Status500InternalServerError,
                 new { message = "Could not sync the EPUB. Check the Jellyfin server log for details." });
         }

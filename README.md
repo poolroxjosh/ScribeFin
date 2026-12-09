@@ -17,6 +17,10 @@ If you installed Bookbind 1.0, uninstall **Bookbind** and restart Jellyfin befor
 
 Jellyfin must be able to read the EPUB and create and replace files in its containing directory. For a container, check that the mount is read-write and that the host or NAS permissions grant the account running Jellyfin permission to replace the existing EPUB. Permissions to edit Jellyfin metadata or create a new file alone are insufficient to replace an existing file on some shares. The server log identifies the affected EPUB.
 
+### If Jellyfin cannot find the EPUB
+
+Check the **Path** on the item's **Edit metadata** screen. For a container, this is the path inside the container. Compare it with the exact filename and location on the storage mounted into Jellyfin. If the file was moved or renamed, scan the library once Jellyfin can see the new location and open the newly indexed item.
+
 ## What it writes
 
 | Jellyfin field | EPUB metadata |

@@ -32,7 +32,7 @@ repositories = json.loads(manifest.read_text()) if manifest.exists() else [{
 }]
 entry = {
     "version": version,
-    "changelog": "Renamed Bookbind to ScribeFin, closed file handles before replacement, and improved permission errors.",
+    "changelog": "Distinguish missing EPUBs from filesystem permission errors and report the Jellyfin library path.",
     "targetAbi": target_abi,
     "sourceUrl": "https://raw.githubusercontent.com/poolroxjosh/ScribeFin/main/"
     + output.relative_to(root).as_posix(),

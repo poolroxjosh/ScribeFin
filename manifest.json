@@ -8,6 +8,14 @@
     "category": "Metadata",
     "versions": [
       {
+        "version": "1.0.2.0",
+        "changelog": "Distinguish missing EPUBs from filesystem permission errors and report the Jellyfin library path.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://raw.githubusercontent.com/poolroxjosh/ScribeFin/main/packages/scribefin-1.0.2.0.zip",
+        "checksum": "7d7935d747f88d6743a9de80405b0eef",
+        "timestamp": "2026-12-09T06:15:51Z"
+      },
+      {
         "version": "1.0.1.0",
         "changelog": "Renamed Bookbind to ScribeFin, closed file handles before replacement, and improved permission errors.",
         "targetAbi": "12.4.0.0",
