@@ -8,10 +8,10 @@ ScribeFin targets Jellyfin Server **12.4** and its bundled Jellyfin Web client.
 
 1. Open **Dashboard → Plugins → Manage Repositories**, then add a repository named **ScribeFin**.
 2. Paste `https://raw.githubusercontent.com/poolroxjosh/ScribeFin/main/manifest.json`.
-3. Return to **Plugins**, search for **ScribeFin**, select **Install**, then restart Jellyfin.
+3. Return to **Plugins**, select **All**, open **ScribeFin**, select **Install**, then restart Jellyfin.
 4. Open an EPUB book in Jellyfin Web and choose **⋯ → Sync Metadata to File**. Hard-refresh the page if it was open during installation.
 
-If you installed Bookbind 1.0, update its repository entry to the URL above and install ScribeFin 1.0.1.0. It uses the same plugin ID. Restart Jellyfin to activate the update.
+If you installed Bookbind 1.0, replace its repository URL with the one above. Open the existing **Bookbind** entry in **Plugins**, install **1.0.1.0** from **Revision History**, then restart Jellyfin. The entry will appear as **ScribeFin** after the restart.
 
 ### If Jellyfin reports permission denied
 
